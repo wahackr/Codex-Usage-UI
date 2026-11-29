@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -53,5 +54,31 @@ public sealed partial class MainWindow
         var client = AppWindow.ClientSize;
         source.SetRegionRects(NonClientRegionKind.Caption,
             new[] { new RectInt32(0, 0, Math.Max(1, client.Width), Math.Max(1, client.Height - 46)) });
+    }
+
+    // SetBorderAndTitleBar(true) and ResizeClient rebuild the non-client area
+    // asynchronously: by the time ApplyMode's inline ApplyTitleBarTheme() and
+    // RepaintTitleBar() return, DWM is still tearing down the old caption, so
+    // both land on a window that is about to be re-framed. The fresh caption
+    // then initialises with the default light buttons and repaints last —
+    // which is why expanding from mini mode still showed light min/max/close
+    // even after PR #27's nudge. Re-assert the attribute and re-register the
+    // caption region once the pending frame work has flushed: one dispatcher
+    // turn lets the resize/presenter changes land, a second lets the rebuilt
+    // caption paint before the invalidation nudge hits it.
+    private void RepaintTitleBarAfterFrameChange()
+    {
+        var queue = DispatcherQueue;
+        if (queue is null)
+        {
+            ApplyTitleBarTheme();
+            RepaintTitleBar();
+            return;
+        }
+        queue.TryEnqueue(() => queue.TryEnqueue(() =>
+        {
+            ApplyTitleBarTheme();
+            RepaintTitleBar();
+        }));
     }
 }
