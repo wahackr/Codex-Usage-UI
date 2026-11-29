@@ -55,6 +55,11 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(MiniButton, _miniMode ? "Exit mini mode" : "Mini mode");
         AppWindow.ResizeClient(new SizeInt32(_miniMode ? MiniWidth : FullWidth, _miniMode ? MiniHeight : FullHeight));
         UpdateDragRegion();
+        // The presenter/resize calls above rebuild the caption asynchronously,
+        // so the inline ApplyTitleBarTheme()/RepaintTitleBar() pair lands on
+        // the caption being torn down. Re-assert both after the frame work
+        // flushes so the rebuilt caption paints with the current theme.
+        RepaintTitleBarAfterFrameChange();
     }
 
     // A borderless window has no caption to grab, so the strip itself is
