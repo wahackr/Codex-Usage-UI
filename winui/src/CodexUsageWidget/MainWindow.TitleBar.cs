@@ -20,6 +20,15 @@ public sealed partial class MainWindow
     [DllImport("dwmapi.dll", PreserveSig = true)]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(
+        IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
+
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpFrameChanged = 0x0020;
+    private const uint SwpNoActivate = 0x0010;
+
     // Called after every ApplyTheme() (ActualTheme may have flipped) and after
     // SetBorderAndTitleBar(true, ...) rebuilds the caption on expand. Harmless
     // in mini mode, where the window is borderless and has no caption.
@@ -56,29 +65,44 @@ public sealed partial class MainWindow
             new[] { new RectInt32(0, 0, Math.Max(1, client.Width), Math.Max(1, client.Height - 46)) });
     }
 
-    // SetBorderAndTitleBar(true) and ResizeClient rebuild the non-client area
-    // asynchronously: by the time ApplyMode's inline ApplyTitleBarTheme() and
-    // RepaintTitleBar() return, DWM is still tearing down the old caption, so
-    // both land on a window that is about to be re-framed. The fresh caption
-    // then initialises with the default light buttons and repaints last —
-    // which is why expanding from mini mode still showed light min/max/close
-    // even after PR #27's nudge. Re-assert the attribute and re-register the
-    // caption region once the pending frame work has flushed: one dispatcher
-    // turn lets the resize/presenter changes land, a second lets the rebuilt
-    // caption paint before the invalidation nudge hits it.
+    // SetBorderAndTitleBar(true) and ResizeClient rebuild the non-client area,
+    // but neither forces DWM to repaint the caption it creates: the fresh
+    // caption initialises with the default light buttons and keeps painting
+    // them even though the dark-mode attribute is set (PR #27's inline nudge
+    // and a later dispatcher-turn nudge both proved insufficient). The
+    // definitive trigger is SetWindowPos with SWP_FRAMECHANGED: it forces DWM
+    // to recalculate and repaint the non-client area synchronously, so set
+    // the attribute first, then frame-change, then re-assert and nudge once
+    // more against the now-current caption.
     private void RepaintTitleBarAfterFrameChange()
     {
-        var queue = DispatcherQueue;
-        if (queue is null)
-        {
-            ApplyTitleBarTheme();
-            RepaintTitleBar();
-            return;
-        }
-        queue.TryEnqueue(() => queue.TryEnqueue(() =>
-        {
-            ApplyTitleBarTheme();
-            RepaintTitleBar();
-        }));
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        if (hwnd == IntPtr.Zero) return;
+        ApplyTitleBarTheme();
+        SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+            SwpNoMove | SwpNoSize | SwpFrameChanged | SwpNoActivate);
+        ApplyTitleBarTheme();
+        RepaintTitleBar();
     }
+
+#if DEBUG
+    // Temporary diagnostic: run the app from a terminal and print the DWM
+    // dark-mode attribute state plus force a repaint, to pin down whether the
+    // light caption after expand is an attribute problem or a repaint problem.
+    protected override void OnKeyDown(Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Key != Windows.System.VirtualKey.T) return;
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        int value = 0;
+        int hr = DwmGetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, out value, sizeof(int));
+        System.Diagnostics.Debug.WriteLine(
+            $"[titlebar] hwnd=0x{hwnd:X} darkAttr={value} getHr=0x{hr:X8} " +
+            $"actualTheme={Root.ActualTheme} mini={_miniMode}");
+        RepaintTitleBarAfterFrameChange();
+    }
+
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+#endif
 }
