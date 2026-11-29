@@ -2,6 +2,7 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.Foundation;
 using Windows.Graphics;
 
 namespace CodexUsageWidget;
@@ -43,11 +44,10 @@ public sealed partial class MainWindow
             presenter.IsResizable = !_miniMode;
             presenter.IsMaximizable = !_miniMode;
         }
-        // Rebuilding the caption resets it to the light default, so the DWM
-        // dark-mode attribute has to be re-asserted after expanding — and the
-        // repaint nudge below is what forces DWM to actually redraw it.
+        // The frame rebuild can reset the caption-button theme, so re-assert
+        // the DWM dark-mode attribute; the buttons float over the app-drawn
+        // title bar, so there is no caption background left to stale-paint.
         ApplyTitleBarTheme();
-        RepaintTitleBar();
         AppWindow.IsShownInSwitchers = !_miniMode;
         FullView.Visibility = _miniMode ? Visibility.Collapsed : Visibility.Visible;
         Strip.Visibility = _miniMode ? Visibility.Visible : Visibility.Collapsed;
@@ -55,25 +55,36 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(MiniButton, _miniMode ? "Exit mini mode" : "Mini mode");
         AppWindow.ResizeClient(new SizeInt32(_miniMode ? MiniWidth : FullWidth, _miniMode ? MiniHeight : FullHeight));
         UpdateDragRegion();
-        // The presenter/resize calls above rebuild the caption asynchronously,
-        // so the inline ApplyTitleBarTheme()/RepaintTitleBar() pair lands on
-        // the caption being torn down. Re-assert both after the frame work
-        // flushes so the rebuilt caption paints with the current theme.
-        RepaintTitleBarAfterFrameChange();
     }
 
-    // A borderless window has no caption to grab, so the strip itself is
-    // registered as the caption region (minus the expand button).
+    // With the title bar drawn by the app in both modes, dragging is wired
+    // through InputNonClientPointerSource: in mini mode the strip itself
+    // (minus the expand button); in expanded mode the header band above the
+    // content plus the part of the header row left of the icon buttons. The
+    // floating min/max/close buttons sit above these regions and still win
+    // their own hit-testing.
     private void UpdateDragRegion()
     {
         var source = InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
-        if (!_miniMode)
+        source.ClearRegionRects(NonClientRegionKind.Caption);
+        if (_miniMode)
         {
-            source.ClearRegionRects(NonClientRegionKind.Caption);
+            var width = (int)Math.Max(0, Strip.ActualWidth - StripButtonZone);
+            source.SetRegionRects(NonClientRegionKind.Caption, new[] { new RectInt32(0, 0, width, MiniHeight) });
             return;
         }
-        var width = (int)Math.Max(0, Strip.ActualWidth - StripButtonZone);
-        source.SetRegionRects(NonClientRegionKind.Caption, new[] { new RectInt32(0, 0, width, MiniHeight) });
+        // Before the first layout pass the header geometry is unknown; the
+        // FullView.SizeChanged hook retries once the buttons have a size.
+        if (Root.ActualWidth <= 0 || MiniButton.ActualWidth <= 0) return;
+        var origin = MiniButton.TransformToVisual(Root).TransformPoint(new Point(0, 0));
+        var band = (int)Math.Max(0, origin.Y);
+        var left = (int)Math.Max(0, origin.X);
+        var row = (int)Math.Max(0, MiniButton.ActualHeight);
+        source.SetRegionRects(NonClientRegionKind.Caption, new[]
+        {
+            new RectInt32(0, 0, (int)Root.ActualWidth, band),
+            new RectInt32(0, band, left, row),
+        });
     }
 
     private void OnMiniClick(object sender, RoutedEventArgs e) => MiniMode = !_miniMode;
