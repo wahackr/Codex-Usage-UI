@@ -17,7 +17,13 @@ public sealed partial class MainWindow
     {
         // Mirrors the renderer's ResizeObserver on <main>: the content drives
         // the window height, and the window never shrinks below what it has.
-        FullView.SizeChanged += (_, _) => FitToContent();
+        // The size change is also the signal that the header has real
+        // geometry, so the expanded-mode drag region gets (re)registered.
+        FullView.SizeChanged += (_, _) =>
+        {
+            FitToContent();
+            if (!_miniMode) UpdateDragRegion();
+        };
         AlwaysOnTopToggle.IsChecked = IsAlwaysOnTop();
         OpenAtLoginToggle.IsChecked = _startup.IsEnabled();
     }

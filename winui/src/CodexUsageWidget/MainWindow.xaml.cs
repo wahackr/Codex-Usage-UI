@@ -30,6 +30,13 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // Draw the title-bar area ourselves in both modes: DWM's caption
+        // background stale-paints light after mini mode rebuilds the frame
+        // (see MainWindow.TitleBar.cs), and extending content removes the
+        // surface it stale-paints. The min/max/close buttons stay system-
+        // drawn, floating over the app's dark background as transparent
+        // glyphs themed by the DWM dark-mode attribute.
+        ExtendsContentIntoTitleBar = true;
         _themeSource = _settings.LoadThemeSource();
         ApplyTheme();
         RenderTheme(_themeSource);
