@@ -51,11 +51,13 @@
                (left (3,12), bottom (12,21), right (21,12)) to make every extreme an
                explicit control point, so any bbox algorithm yields the true [3,21]x
                [2.81,21] box (the top extreme is the arrowhead at y 2.81, already a
-               control point). Render at 22 to fill the button. -->
+               control point). Render at 26 (the 38px button has Padding 0, so
+               26 leaves a 6px margin) so the glyph reads at the same visual
+               weight as the mini-mode logo. -->
           <Button x:Name="RefreshButton" Style="{StaticResource IconButtonStyle}"
                   ToolTipService.ToolTip="Refresh" AutomationProperties.Name="Refresh"
                   Click="OnRefreshClick">
-            <Viewbox Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Viewbox Width="26" Height="26" HorizontalAlignment="Center" VerticalAlignment="Center">
               <Path Stretch="Uniform" Fill="{ThemeResource TextFillColorPrimaryBrush}"
                     Data="M8.92 3.54 A9 9 0 0 0 3 12 A9 9 0 0 0 12 21 A9 9 0 0 0 21 12 A9 9 0 0 0 17.79 5.11 L15.86 7.40 A6 6 0 1 1 9.95 6.36 Z M20.47 7.36 L15.86 7.41 L19.72 2.81 Z" />
             </Viewbox>
