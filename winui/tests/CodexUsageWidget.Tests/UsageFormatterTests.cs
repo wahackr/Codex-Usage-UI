@@ -9,11 +9,12 @@ namespace CodexUsageWidget.Tests;
 public class UsageFormatterTests
 {
     private static UsageSnapshot Usage(double? primaryUsed, double? secondaryUsed = null,
-        string source = "live") => new()
+        string source = "live", double? monthlyUsed = null) => new()
     {
         Source = source,
         Primary = primaryUsed is null ? null : new UsageWindow(primaryUsed.Value, 300, null),
         Secondary = secondaryUsed is null ? null : new UsageWindow(secondaryUsed.Value, 10080, null),
+        Monthly = monthlyUsed is null ? null : new UsageWindow(monthlyUsed.Value, 43200, null),
     };
 
     [Theory]
@@ -34,8 +35,13 @@ public class UsageFormatterTests
     public void MissingUsageKeepsTheNeutralTint()
     {
         Assert.Equal("neutral", UsageFormatter.Tint(null));
-        Assert.Equal("neutral", UsageFormatter.Tint(Usage(primaryUsed: null, secondaryUsed: 99)));
+        // Plans without a 5-hour window fall back to the weekly/monthly one.
+        Assert.Equal("red", UsageFormatter.Tint(Usage(primaryUsed: null, secondaryUsed: 99)));
     }
+
+    [Fact]
+    public void MonthlyOnlyPlansTintFromTheMonthlyWindow()
+        => Assert.Equal("orange", UsageFormatter.Tint(Usage(primaryUsed: null, monthlyUsed: 70)));
 
     [Fact]
     public void OfflineSnapshotsTintLikeLiveOnes()
@@ -58,18 +64,26 @@ public class UsageFormatterTests
     }
 
     [Fact]
-    public void OfflineSnapshotsAreLabeledStaleAndMissingWindowsUnavailable()
+    public void OfflineSnapshotsAreLabeledStaleAndMissingWindowsAreHidden()
     {
         var result = new UsageResult { Ok = true, Usage = Usage(44, source: "local-cache") };
-        Assert.Equal("Codex Usage Widget\nOffline snapshot — may be stale\n5-hour: 56% left\nWeekly: unavailable",
+        Assert.Equal("Codex Usage Widget\nOffline snapshot — may be stale\n5-hour: 56% left",
             UsageFormatter.ToolTip(result));
     }
 
     [Fact]
-    public void MissingLiveWindowsAreIndividuallyUnavailable()
+    public void MissingLiveWindowsAreHiddenAndOnlyReportedWindowsShow()
     {
         var result = new UsageResult { Ok = true, Usage = Usage(primaryUsed: null, secondaryUsed: 15) };
-        Assert.Equal("Codex Usage Widget\n5-hour: unavailable\nWeekly: 85% left",
+        Assert.Equal("Codex Usage Widget\nWeekly: 85% left",
+            UsageFormatter.ToolTip(result));
+    }
+
+    [Fact]
+    public void MonthlyOnlyPlansShowASingleMonthlyLine()
+    {
+        var result = new UsageResult { Ok = true, Usage = Usage(primaryUsed: null, monthlyUsed: 55) };
+        Assert.Equal("Codex Usage Widget\nMonthly: 45% left",
             UsageFormatter.ToolTip(result));
     }
 
