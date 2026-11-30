@@ -36,13 +36,19 @@
           <!-- PathIcon has no FillRule member (WMC0011), so the ring is one
                closed band subpath - outer arc, radial step in, inner arc back -
                with the arrowhead as a second subpath that unions under the
-               default non-zero rule. -->
+               default non-zero rule. PathIcon also clips geometry to its
+               Width/Height box without scaling it, and this glyph's arrowhead
+               (x 20.47) and outer-arc bulge reach past 20, so a 20x20 PathIcon
+               cropped the ring's right edge. Like the mini-mode logo, wrap a
+               Path with Stretch="Uniform" in a Viewbox so the whole glyph
+               scales into the slot instead of being clipped. -->
           <Button x:Name="RefreshButton" Style="{StaticResource IconButtonStyle}"
                   ToolTipService.ToolTip="Refresh" AutomationProperties.Name="Refresh"
                   Click="OnRefreshClick">
-            <PathIcon Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center"
-                      Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                      Data="M8.92 3.54 A9 9 0 1 0 17.79 5.11 L15.86 7.40 A6 6 0 1 1 9.95 6.36 Z M20.47 7.36 L15.86 7.41 L19.72 2.81 Z" />
+            <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <Path Stretch="Uniform" Fill="{ThemeResource TextFillColorPrimaryBrush}"
+                    Data="M8.92 3.54 A9 9 0 1 0 17.79 5.11 L15.86 7.40 A6 6 0 1 1 9.95 6.36 Z M20.47 7.36 L15.86 7.41 L19.72 2.81 Z" />
+            </Viewbox>
           </Button>
         </StackPanel>
       </Grid>
