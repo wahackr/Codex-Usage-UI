@@ -41,20 +41,23 @@
                (x 20.47) and outer-arc bulge reach past 20, so a 20x20 PathIcon
                cropped the ring's right edge. Like the mini-mode logo, wrap a
                Path with Stretch="Uniform" in a Viewbox so the whole glyph
-               scales into the slot instead of being clipped. A Viewbox with no
-               explicit Viewbox attribute derives its viewBox from the Path's
-               bounding box, and WinUI computes that bbox from the arc control
-               points, not the true arc extremes - the ring's rightmost point
-               (x~21) is an arc extreme, so the auto viewBox stopped at the
-               arrowhead (x 20.47) and still sliced a sliver. Pin an explicit
-               viewBox that contains the whole glyph (the 24x24 design grid,
-               2..22 with 1px margin) and render at 22 so it fills the button. -->
+               scales into the slot instead of being clipped. WinUI's Viewbox has
+               no viewBox member (WMC0011), so its viewBox is auto-derived from the
+               Path's bounding box, which WinUI computes from the arc control points
+               rather than the true arc extremes - the ring's rightmost point (x~21)
+               is an arc extreme, so the auto viewBox stopped at the arrowhead (x
+               20.47) and still sliced a sliver. The ring is centred at (12,12) with
+               outer radius 9, so split the outer arc at its three cardinal extremes
+               (left (3,12), bottom (12,21), right (21,12)) to make every extreme an
+               explicit control point, so any bbox algorithm yields the true [3,21]x
+               [2.81,21] box (the top extreme is the arrowhead at y 2.81, already a
+               control point). Render at 22 to fill the button. -->
           <Button x:Name="RefreshButton" Style="{StaticResource IconButtonStyle}"
                   ToolTipService.ToolTip="Refresh" AutomationProperties.Name="Refresh"
                   Click="OnRefreshClick">
-            <Viewbox Viewbox="2 2 20 20" Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Viewbox Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center">
               <Path Stretch="Uniform" Fill="{ThemeResource TextFillColorPrimaryBrush}"
-                    Data="M8.92 3.54 A9 9 0 1 0 17.79 5.11 L15.86 7.40 A6 6 0 1 1 9.95 6.36 Z M20.47 7.36 L15.86 7.41 L19.72 2.81 Z" />
+                    Data="M8.92 3.54 A9 9 0 0 0 3 12 A9 9 0 0 0 12 21 A9 9 0 0 0 21 12 A9 9 0 0 0 17.79 5.11 L15.86 7.40 A6 6 0 1 1 9.95 6.36 Z M20.47 7.36 L15.86 7.41 L19.72 2.81 Z" />
             </Viewbox>
           </Button>
         </StackPanel>
