@@ -15,6 +15,9 @@ public sealed class UsageSnapshot
     public bool? OrdinaryUsageAllowed { get; init; }
     public UsageWindow? Primary { get; init; }
     public UsageWindow? Secondary { get; init; }
+    // Free-plan accounts report a single ~30-day quota instead of the
+    // 5-hour/weekly windows paid plans use.
+    public UsageWindow? Monthly { get; init; }
     public CreditsInfo? Credits { get; init; }
     public int ResetCredits { get; init; }
     public string? ReachedType { get; init; }

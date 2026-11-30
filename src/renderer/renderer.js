@@ -38,11 +38,16 @@ function relativeReset(timestamp) {
 
 function renderWindow(key, value) {
   const chip = document.querySelector(`.stripChip[data-key="${key}"]`);
+  const meter = document.querySelector(`.meter[data-key="${key}"]`);
   if (!value) {
-    chip.querySelector('b').textContent = '—';
-    chip.className = 'stripChip';
+    // Only show windows the plan actually reports: paid plans have 5-hour
+    // and/or weekly meters, free plans a single monthly one.
+    chip.classList.add('hidden');
+    meter.classList.add('hidden');
     return;
   }
+  chip.classList.remove('hidden');
+  meter.classList.remove('hidden');
   const used = value.usedPercent;
   const remaining = Math.max(0, 100 - used);
   $(`${key}Remaining`).textContent = `${remaining}% left`;
@@ -74,11 +79,12 @@ function render(result) {
     : 'Offline snapshot · may be stale';
   renderWindow('primary', usage.primary);
   renderWindow('secondary', usage.secondary);
+  renderWindow('monthly', usage.monthly);
   $('plan').textContent = usage.planType;
   $('credits').textContent = usage.credits?.unlimited ? 'Unlimited' : usage.credits?.hasCredits ? (usage.credits.balance || 'Available') : 'None';
   $('resetCredits').textContent = String(usage.resetCredits);
   $('updated').textContent = `Updated ${new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' }).format(usage.fetchedAt)} · ${usage.source === 'live' ? 'live from OpenAI' : 'local Codex cache'}`;
-  const resets = [usage.primary?.resetsAt, usage.secondary?.resetsAt].filter(Boolean).sort((a, b) => a - b);
+  const resets = [usage.primary?.resetsAt, usage.secondary?.resetsAt, usage.monthly?.resetsAt].filter(Boolean).sort((a, b) => a - b);
   $('stripReset').textContent = shortReset(resets[0]);
 }
 
