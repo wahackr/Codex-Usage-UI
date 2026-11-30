@@ -41,11 +41,18 @@
                (x 20.47) and outer-arc bulge reach past 20, so a 20x20 PathIcon
                cropped the ring's right edge. Like the mini-mode logo, wrap a
                Path with Stretch="Uniform" in a Viewbox so the whole glyph
-               scales into the slot instead of being clipped. -->
+               scales into the slot instead of being clipped. A Viewbox with no
+               explicit Viewbox attribute derives its viewBox from the Path's
+               bounding box, and WinUI computes that bbox from the arc control
+               points, not the true arc extremes - the ring's rightmost point
+               (x~21) is an arc extreme, so the auto viewBox stopped at the
+               arrowhead (x 20.47) and still sliced a sliver. Pin an explicit
+               viewBox that contains the whole glyph (the 24x24 design grid,
+               2..22 with 1px margin) and render at 22 so it fills the button. -->
           <Button x:Name="RefreshButton" Style="{StaticResource IconButtonStyle}"
                   ToolTipService.ToolTip="Refresh" AutomationProperties.Name="Refresh"
                   Click="OnRefreshClick">
-            <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Viewbox Viewbox="2 2 20 20" Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center">
               <Path Stretch="Uniform" Fill="{ThemeResource TextFillColorPrimaryBrush}"
                     Data="M8.92 3.54 A9 9 0 1 0 17.79 5.11 L15.86 7.40 A6 6 0 1 1 9.95 6.36 Z M20.47 7.36 L15.86 7.41 L19.72 2.81 Z" />
             </Viewbox>
