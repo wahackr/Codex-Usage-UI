@@ -111,20 +111,23 @@ Artifacts are written to `dist/`.
 The native Windows widget is built separately, on Windows, with Inno Setup installed:
 
 ```powershell
-msbuild winui/src/CodexUsageWidget/CodexUsageWidget.csproj -t:Restore -nologo -v:minimal
+msbuild winui/src/CodexUsageWidget/CodexUsageWidget.csproj -t:Restore -p:Configuration=Release `
+  -p:RuntimeIdentifier=win-x64 -p:SelfContained=true -nologo -v:minimal
 msbuild winui/src/CodexUsageWidget/CodexUsageWidget.csproj -t:Publish -p:Configuration=Release `
   -p:RuntimeIdentifier=win-x64 -p:SelfContained=true -p:PublishDir=$PWD\winui\publish\ -nologo -v:minimal
 & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" winui/installer/setup.iss
 ```
 
-The installer lands in `winui/installer/Output/`. Pass `//DAppVersion=0.2.0` to ISCC to label it with the release version.
+Restore has to carry the same `RuntimeIdentifier` and `SelfContained` as Publish: MSBuild does no implicit restore, and without them the win-x64 runtime packs are missing from `project.assets.json` when Publish resolves its framework references.
+
+The installer lands in `winui/installer/Output/`. Pass `//DAppVersion=0.2.0` to ISCC to label it with the release version. To skip the installer entirely, use `winui\publish\` as-is and run `CodexUsageWidget.exe` from there - the app is unpackaged, so it runs from any folder and needs no admin rights.
 
 ## Continuous integration and releases
 
 Two GitHub Actions workflows drive the pipeline:
 
-- `.github/workflows/ci.yml` runs the Electron unit tests on `ubuntu-24.04` and `windows-latest`, and builds the whole `winui/` solution plus its tests on `windows-latest`, for every push to `master` and every pull request.
-- `.github/workflows/release.yml` builds Linux (`AppImage` + `deb`) and Windows (`NSIS setup` + `portable`) on their native runners, publishes the native WinUI 3 widget installer from the same Windows runner, then attaches all of them to a GitHub Release.
+- `.github/workflows/ci.yml` runs the Electron unit tests on `ubuntu-24.04` and `windows-latest`, and builds the whole `winui/` solution plus its tests on `windows-latest`, for every push to `master` or `development` and every pull request. Run it manually with the `package_windows` box checked to also get downloadable Windows binaries - the WinUI installer and a portable ZIP - as workflow artifacts, without cutting a release. They are labeled `<package.json version>-ci.<short sha>` so a build can be traced to a commit.
+- `.github/workflows/release.yml` builds Linux (`AppImage` + `deb`) and Windows (`NSIS setup` + `portable`) on their native runners, publishes the native WinUI 3 widget as an installer plus a portable ZIP from the same Windows runner, then attaches all of them to a GitHub Release.
 
 ### Version handling
 
