@@ -8,7 +8,7 @@ const { normalizeUsage } = require('../src/codex-client.cjs');
 function startApp(platform = 'linux') {
   const handlers = new Map();
   const state = { tooltips: [], updates: [], icons: [], raw: { rateLimits: {
-    primary: { usedPercent: 30 }, secondary: { usedPercent: 9 }
+    primary: { usedPercent: 30, windowDurationMins: 300 }, secondary: { usedPercent: 9, windowDurationMins: 10080 }
   } } };
   const electron = {
     app: {
@@ -115,7 +115,8 @@ test('offline fallback is labeled stale, failure clears values, and recovery cle
   state.snapshot = { source: 'local-cache', primary: { usedPercent: 44 }, secondary: null };
   const fallback = await state.manualRefresh();
   assert.equal(fallback.ok, true);
-  assert.equal(state.tooltip(), 'Codex Usage Widget\nOffline snapshot — may be stale\n5-hour: 56% left\nWeekly: unavailable');
+  // Windows the plan does not report are hidden instead of listed as unavailable.
+  assert.equal(state.tooltip(), 'Codex Usage Widget\nOffline snapshot — may be stale\n5-hour: 56% left');
   state.snapshot = null;
   const failure = await state.tick();
   assert.equal(failure.ok, false);
@@ -128,12 +129,13 @@ test('offline fallback is labeled stale, failure clears values, and recovery cle
 test('missing live windows are individually unavailable and replace previous percentages', async () => {
   const state = startApp();
   await new Promise(setImmediate);
+  // Only the weekly window is reported, so only its line shows.
   state.raw = { rateLimits: { secondary: { usedPercent: 15 } } };
   await state.manualRefresh();
-  assert.equal(state.tooltip(), 'Codex Usage Widget\n5-hour: unavailable\nWeekly: 85% left');
+  assert.equal(state.tooltip(), 'Codex Usage Widget\nWeekly: 85% left');
   state.raw = { rateLimits: {} };
   await state.tick();
-  assert.equal(state.tooltip(), 'Codex Usage Widget\n5-hour: unavailable\nWeekly: unavailable');
+  assert.equal(state.tooltip(), 'Codex Usage Widget\nUsage unavailable');
 });
 
 test('tray icon tints follow the remaining 5-hour allowance', async () => {
@@ -156,7 +158,8 @@ test('tray icon tints follow the remaining 5-hour allowance', async () => {
   assert.equal(state.icons.at(-1), 'tray-green.png');
   state.raw = { rateLimits: { secondary: { usedPercent: 99 } } };
   await state.manualRefresh();
-  assert.equal(state.icons.at(-1), 'tray.png');
+  // No 5-hour window on this plan, so the tint falls back to the weekly one.
+  assert.equal(state.icons.at(-1), 'tray-red.png');
   state.liveError = true;
   state.snapshot = { source: 'local-cache', primary: { usedPercent: 91 } };
   await state.tick();
@@ -179,7 +182,7 @@ test('Linux menu exposes the latest usage when hover tooltips are unsupported', 
   state.liveError = true;
   state.snapshot = { source: 'local-cache', primary: { usedPercent: 44 } };
   await state.manualRefresh();
-  assert.deepEqual(summary(), ['Offline snapshot — may be stale', '5-hour: 56% left', 'Weekly: unavailable']);
+  assert.deepEqual(summary(), ['Offline snapshot — may be stale', '5-hour: 56% left']);
   state.snapshot = null;
   await state.tick();
   assert.deepEqual(summary(), ['Usage unavailable']);

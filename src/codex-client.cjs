@@ -97,14 +97,32 @@ function normalizeUsage(result, now = Date.now()) {
     windowMinutes: value.windowDurationMins ?? null,
     resetsAt: value.resetsAt ? value.resetsAt * 1000 : null
   } : null;
+  // The API returns the active window in `primary` and leaves `secondary`
+  // null when the plan has no 5-hour limit (e.g. Pro 200, whose only window
+  // is weekly). Slot by windowMinutes so the UI always labels windows
+  // correctly: ~300-minute windows are the 5-hour card, ~30-day windows are
+  // the monthly card (free plan), and the rest are weekly. A plan with
+  // several windows keeps them separate; cards without a matching window
+  // stay empty and are hidden in the UI.
+  const isFiveHour = (value) => value.windowMinutes !== null
+    && value.windowMinutes >= 240 && value.windowMinutes <= 360;
+  // Monthly windows are reported as 43200 minutes (30 days); allow a few
+  // days of drift for plans whose cycle length differs slightly.
+  const isMonthly = (value) => value.windowMinutes !== null
+    && value.windowMinutes >= 40320 && value.windowMinutes <= 44640;
+  const windows = [window(rate.primary), window(rate.secondary)].filter(Boolean);
+  const fiveHour = windows.filter(isFiveHour);
+  const monthly = windows.filter((value) => !isFiveHour(value) && isMonthly(value));
+  const weekly = windows.filter((value) => !isFiveHour(value) && !isMonthly(value));
   return {
     source: 'live',
     fetchedAt: now,
     accountId: result.accountId ?? null,
     planType: rate.planType ?? 'unknown',
     ordinaryUsageAllowed: result.ordinaryUsageAllowed ?? null,
-    primary: window(rate.primary),
-    secondary: window(rate.secondary),
+    primary: fiveHour[0] ?? null,
+    secondary: weekly[0] ?? null,
+    monthly: monthly[0] ?? null,
     credits: rate.credits ?? null,
     resetCredits: result.rateLimitResetCredits?.availableCount ?? 0,
     reachedType: rate.rateLimitReachedType ?? null

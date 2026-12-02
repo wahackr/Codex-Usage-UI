@@ -2,10 +2,15 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, development]
   pull_request:
-    branches: [master]
+    branches: [master, development]
   workflow_dispatch:
+    inputs:
+      package_windows:
+        description: 'Also build downloadable WinUI binaries (installer + portable ZIP) as workflow artifacts'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,6 +21,7 @@ concurrency:
 
 env:
   NODE_VERSION: '24.22.1'
+  DOTNET_VERSION: '8.0.x'
 
 jobs:
   test:
@@ -42,3 +48,131 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+  winui:
+    name: WinUI 3 build and tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # The Windows App SDK imports its PRI tasks from
+      # $(MSBuildExtensionsPath)\Microsoft\VisualStudio\v$(VisualStudioVersion)\
+      # AppxPackage\, which only exists inside a Visual Studio install. Under a
+      # plain `dotnet build` that path is inside the dotnet SDK and the build
+      # dies with MSB4062 on ExpandPriContent, so restore and build with the
+      # runner's VS MSBuild instead.
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Restore
+        run: msbuild winui/CodexUsageWidget.sln -t:restore -nologo -v:minimal
+
+      # The WinUI app project only compiles on Windows (the XAML compiler is a
+      # Windows executable), so the whole solution builds here instead of Core.
+      - name: Build
+        run: msbuild winui/CodexUsageWidget.sln -p:Configuration=Release -nologo -v:minimal
+
+      # The test project is plain net8.0 (it references Core, not the app), so
+      # it still runs through dotnet test against the msbuild output.
+      - name: Run tests
+        run: dotnet test winui/tests/CodexUsageWidget.Tests/CodexUsageWidget.Tests.csproj -c Release --no-build
+
+      - name: Report the AppxPackage task path
+        if: failure()
+        shell: pwsh
+        run: |
+          "dotnet SDKs: $((dotnet --list-sdks) -join '; ')"
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          foreach ($vs in & $vswhere -all -products * -property installationPath) {
+            "VS: $vs"
+            Get-ChildItem "$vs\MSBuild\Microsoft\VisualStudio" -Recurse -ErrorAction SilentlyContinue -Filter 'Microsoft.Build.*.dll' |
+              ForEach-Object { "  $($_.FullName)" }
+          }
+
+  # Downloadable Windows binaries without cutting a release, for testing a
+  # build on a real machine before tagging it. Kept off push/PR runs because it
+  # costs a second Windows runner; the winui job above already proves the tree
+  # compiles. Steps mirror build-winui in release.yml - keep the two in sync.
+  package-winui:
+    if: github.event_name == 'workflow_dispatch' && inputs.package_windows
+    name: Package WinUI binaries
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Resolve version
+        shell: pwsh
+        run: |
+          # package.json lags the tags (it is still 1.1.1 after v1.2.0 shipped),
+          # so a build named only after it cannot be traced back to a commit.
+          # Stamp the short SHA onto the label that goes into the file names.
+          # -p:Version below stays the bare numeric version: it feeds the
+          # AssemblyVersion attribute, which the compiler rejects in any other
+          # form, and nothing in the app reads its own assembly version anyway.
+          $numericVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $sha = $env:GITHUB_SHA.Substring(0, 7)
+          "ASSEMBLY_VERSION=$numericVersion" >> $env:GITHUB_ENV
+          "APP_VERSION=$numericVersion-ci.$sha" >> $env:GITHUB_ENV
+
+      # Same flags as the publish below: MSBuild does no implicit restore, so
+      # the self-contained win-x64 runtime packs have to be in the assets file
+      # before Publish resolves its framework references.
+      - name: Restore
+        run: msbuild winui/src/CodexUsageWidget/CodexUsageWidget.csproj -t:restore -p:Configuration=Release -p:RuntimeIdentifier=win-x64 -p:SelfContained=true -nologo -v:minimal
+
+      - name: Publish self-contained app
+        shell: pwsh
+        run: |
+          msbuild winui/src/CodexUsageWidget/CodexUsageWidget.csproj `
+            -t:Publish `
+            -p:Configuration=Release `
+            -p:RuntimeIdentifier=win-x64 `
+            -p:SelfContained=true `
+            -p:Version=$env:ASSEMBLY_VERSION `
+            -p:PublishDir=$env:GITHUB_WORKSPACE\winui\publish\ `
+            -nologo -v:minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Stage installer and portable app
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (!(Test-Path $iscc)) {
+              "::error::innosetup installed but $iscc is still missing"
+              Get-ChildItem "${env:ProgramFiles(x86)}" -Recurse -Depth 2 -Filter ISCC.exe -ErrorAction SilentlyContinue |
+                Select-Object FullName
+              exit 1
+            }
+          }
+          & $iscc "/DAppVersion=$env:APP_VERSION" winui/installer/setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path artifacts -Force | Out-Null
+          $installers = @(Get-ChildItem winui/installer/Output/*.exe -ErrorAction SilentlyContinue)
+          if ($installers.Count -eq 0) {
+            "::error::Inno Setup reported success but left no .exe under winui/installer/Output"
+            Get-ChildItem winui/installer -Recurse -ErrorAction SilentlyContinue | Select-Object FullName
+            exit 1
+          }
+          Copy-Item $installers artifacts/
+          Compress-Archive -Path winui/publish/* `
+            -DestinationPath "artifacts/CodexUsageWidget-$env:APP_VERSION-win-x64-portable.zip"
+          Get-ChildItem artifacts | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winui-windows-binaries
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 30
