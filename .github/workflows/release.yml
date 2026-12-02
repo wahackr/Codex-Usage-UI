@@ -175,8 +175,14 @@ jobs:
       # MSB4062 and the publish has to run through VS MSBuild.
       - uses: microsoft/setup-msbuild@v2
 
+      # The csproj pins RuntimeIdentifier but not SelfContained, and the publish
+      # below is self-contained. MSBuild does no implicit restore, so the win-x64
+      # runtime packs (Microsoft.NETCore.App.Runtime.win-x64 and the Windows App
+      # SDK runtime packages) have to be in project.assets.json before Publish
+      # runs - otherwise it fails resolving framework references. Pass the same
+      # Configuration/RID/SelfContained to Restore as to Publish.
       - name: Restore
-        run: msbuild winui/src/CodexUsageWidget/CodexUsageWidget.csproj -t:restore -nologo -v:minimal
+        run: msbuild winui/src/CodexUsageWidget/CodexUsageWidget.csproj -t:restore -p:Configuration=Release -p:RuntimeIdentifier=win-x64 -p:SelfContained=true -nologo -v:minimal
 
       - name: Publish self-contained app
         shell: pwsh
