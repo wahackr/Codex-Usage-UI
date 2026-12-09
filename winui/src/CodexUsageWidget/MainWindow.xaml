@@ -13,7 +13,18 @@
   <Grid x:Name="Root" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
     <!-- Top padding clears the floating min/max/close buttons (32px tall):
          the icon-button row must not sit under their click zone. -->
-    <StackPanel x:Name="FullView" Padding="25,34,25,22">
+    <!-- Three sections drive the window height: HeaderSection and FooterSection
+         have fixed heights measured once at startup; CardsSection is the only
+         part that varies with the account tier (1-3 meter cards). The window
+         height = header + cards + footer, recomputed whenever usage data
+         loads — see FitToContent in MainWindow.WindowBehaviors.cs. -->
+    <Grid x:Name="FullView" Padding="25,34,25,22">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+      </Grid.RowDefinitions>
+      <StackPanel x:Name="HeaderSection">
       <Grid Margin="0,0,0,14">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
@@ -75,9 +86,10 @@
         <TextBlock x:Name="StatusText" Grid.Column="1" Text="Connecting…"
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" TextWrapping="Wrap" />
       </Grid>
+      </StackPanel>
 
-      <StackPanel Spacing="11">
-        <Border Style="{StaticResource MeterCardStyle}">
+      <StackPanel x:Name="CardsSection" Grid.Row="1" Spacing="11">
+        <Border x:Name="PrimaryCard" Style="{StaticResource MeterCardStyle}">
           <StackPanel>
             <Grid>
               <Grid.ColumnDefinitions>
@@ -104,7 +116,7 @@
           </StackPanel>
         </Border>
 
-        <Border Style="{StaticResource MeterCardStyle}">
+        <Border x:Name="SecondaryCard" Style="{StaticResource MeterCardStyle}">
           <StackPanel>
             <Grid>
               <Grid.ColumnDefinitions>
@@ -130,11 +142,42 @@
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="11" TextWrapping="Wrap" />
           </StackPanel>
         </Border>
+
+        <!-- Free-plan accounts report a single ~30-day quota instead of the
+             5-hour/weekly windows paid plans use. Like the other cards, this
+             one is hidden when the API returns no matching window. -->
+        <Border x:Name="MonthlyCard" Style="{StaticResource MeterCardStyle}" Visibility="Collapsed">
+          <StackPanel>
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock Text="Monthly window" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="12" />
+                <TextBlock x:Name="MonthlyRemaining" Text="—" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                           FontSize="25" FontWeight="SemiBold" CharacterSpacing="-40" />
+              </StackPanel>
+              <Border Grid.Column="1" VerticalAlignment="Top" Style="{StaticResource PillStyle}">
+                <TextBlock x:Name="MonthlyLeft" Text="—" FontSize="11"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+              </Border>
+            </Grid>
+            <Border x:Name="MonthlyTrack" Height="8" Margin="0,14,0,8" CornerRadius="3"
+                    Background="{ThemeResource ControlFillColorDisabledBrush}">
+              <Border x:Name="MonthlyBar" Width="0" Height="8" HorizontalAlignment="Left"
+                      CornerRadius="3" Style="{StaticResource BarNormalStyle}" />
+            </Border>
+            <TextBlock x:Name="MonthlyReset" Text="Waiting for live usage"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="11" TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
       </StackPanel>
 
       <!-- Three Fluent tiles with real gaps: XAML does not clip children to a
            CornerRadius, so the old single container let the square fact cells
            stick out of its rounded corners. -->
+      <StackPanel x:Name="FooterSection" Grid.Row="2">
       <Grid Margin="0,11,0,0" ColumnSpacing="8">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
@@ -184,13 +227,15 @@
         <TextBlock x:Name="UpdatedText" Text="Not updated yet" Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                    FontSize="10" TextWrapping="Wrap" Margin="0,6,0,0" />
       </StackPanel>
-    </StackPanel>
+      </StackPanel>
+    </Grid>
 
     <Border x:Name="Strip" Height="46" Padding="10,0" VerticalAlignment="Top"
             Visibility="Collapsed" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
       <Grid ColumnSpacing="10">
         <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="Auto" />
@@ -216,26 +261,38 @@
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
           <TextBlock x:Name="StripPrimary" Text="—" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                      FontSize="15" FontWeight="SemiBold" CharacterSpacing="-30" />
-          <TextBlock Text="5H" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="10" CharacterSpacing="80" />
+          <TextBlock x:Name="StripPrimaryLabel" Text="5H" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="10" CharacterSpacing="80" />
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
           <TextBlock x:Name="StripSecondary" Text="—" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                      FontSize="15" FontWeight="SemiBold" CharacterSpacing="-30" />
-          <TextBlock Text="WEEK" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="10" CharacterSpacing="80" />
+          <TextBlock x:Name="StripSecondaryLabel" Text="WEEK" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="10" CharacterSpacing="80" />
         </StackPanel>
-        <TextBlock x:Name="StripReset" Grid.Column="3" Text="—" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+        <StackPanel x:Name="StripMonthlyGroup" Grid.Column="3" Orientation="Horizontal" Spacing="5"
+                    VerticalAlignment="Center" Visibility="Collapsed">
+          <TextBlock x:Name="StripMonthly" Text="—" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                     FontSize="15" FontWeight="SemiBold" CharacterSpacing="-30" />
+          <TextBlock x:Name="StripMonthlyLabel" Text="MONTH" Foreground="{ThemeResource TextFillColorSecondaryBrush}" FontSize="10" CharacterSpacing="80" />
+        </StackPanel>
+        <TextBlock x:Name="StripReset" Grid.Column="5" Text="—" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                    FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center" />
-        <Ellipse x:Name="StripDot" Grid.Column="4" Width="7" Height="7"
+        <Ellipse x:Name="StripDot" Grid.Column="6" Width="7" Height="7"
                  VerticalAlignment="Center" Style="{StaticResource DotWarnStyle}" />
         <!-- Four corner brackets: an "expand" glyph (exit mini mode). -->
-        <Button x:Name="ExpandButton" Grid.Column="5" Width="26" Height="26" Padding="0"
+        <Button x:Name="ExpandButton" Grid.Column="6" Width="26" Height="26" Padding="0"
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1" CornerRadius="8"
                 ToolTipService.ToolTip="Exit mini mode" AutomationProperties.Name="Exit mini mode"
                 Click="OnExpandClick">
-          <PathIcon Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center"
-                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                    Data="M4 4 H9 V6 H6 V9 H4 Z M20 4 H15 V6 H18 V9 H20 Z M4 20 H9 V18 H6 V15 H4 Z M20 20 H15 V18 H18 V15 H20 Z" />
+          <!-- Same fix as the refresh glyph: PathIcon clips geometry to its
+               Width/Height without scaling, so this 24-grid bracket glyph (corners
+               at x/y 4..20) lost its bottom/right brackets in a 16x16 box. A Path
+               with Stretch="Uniform" in a Viewbox scales the whole glyph into the
+               slot instead of clipping it. -->
+          <Viewbox Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Path Stretch="Uniform" Fill="{ThemeResource TextFillColorPrimaryBrush}"
+                  Data="M4 4 H9 V6 H6 V9 H4 Z M20 4 H15 V6 H18 V9 H20 Z M4 20 H9 V18 H6 V15 H4 Z M20 20 H15 V18 H18 V15 H20 Z" />
+          </Viewbox>
         </Button>
       </Grid>
     </Border>

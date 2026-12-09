@@ -12,6 +12,24 @@ public static class UsageNormalizer
         var rate = result?["rateLimitsByLimitId"]?["codex"] ?? result?["rateLimits"];
         if (rate is null) throw new InvalidOperationException("Codex did not return a usage snapshot");
 
+        // The API returns the active window in `primary` and leaves
+        // `secondary` null when the plan has no 5-hour limit (e.g. Pro 200,
+        // whose only window is weekly). Slot by windowDurationMins so the UI
+        // always labels windows correctly: ~300-minute windows are the 5-hour
+        // card, ~30-day windows are the monthly card (free plan), and the
+        // rest are weekly. A plan with several windows keeps them separate;
+        // cards without a matching window stay empty and are hidden in the UI.
+        var fiveHour = new List<UsageWindow>();
+        var weekly = new List<UsageWindow>();
+        var monthly = new List<UsageWindow>();
+        foreach (var window in new[] { Window(rate["primary"]), Window(rate["secondary"]) })
+        {
+            if (window is null) continue;
+            if (IsFiveHour(window.WindowMinutes)) fiveHour.Add(window);
+            else if (IsMonthly(window.WindowMinutes)) monthly.Add(window);
+            else weekly.Add(window);
+        }
+
         return new UsageSnapshot
         {
             Source = "live",
@@ -19,13 +37,24 @@ public static class UsageNormalizer
             AccountId = result?["accountId"]?.ToString(),
             PlanType = rate["planType"]?.ToString() ?? "unknown",
             OrdinaryUsageAllowed = Bool(result?["ordinaryUsageAllowed"]),
-            Primary = Window(rate["primary"]),
-            Secondary = Window(rate["secondary"]),
+            Primary = fiveHour.Count > 0 ? fiveHour[0] : null,
+            Secondary = weekly.Count > 0 ? weekly[0] : null,
+            Monthly = monthly.Count > 0 ? monthly[0] : null,
             Credits = Credits(rate["credits"]),
             ResetCredits = (int)ToNumber(result?["rateLimitResetCredits"]?["availableCount"]),
             ReachedType = rate["rateLimitReachedType"]?.ToString(),
         };
     }
+
+    // 5-hour windows are reported as 300 minutes; allow a small drift in case
+    // the API reports an adjusted window length.
+    private static bool IsFiveHour(int? minutes) =>
+        minutes is not null && minutes.Value >= 240 && minutes.Value <= 360;
+
+    // Monthly windows are reported as 43200 minutes (30 days); allow a few
+    // days of drift for plans whose cycle length differs slightly.
+    private static bool IsMonthly(int? minutes) =>
+        minutes is not null && minutes.Value >= 40320 && minutes.Value <= 44640;
 
     private static UsageWindow? Window(JsonNode? value)
     {

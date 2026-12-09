@@ -41,8 +41,11 @@ public sealed partial class MainWindow
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             presenter.SetBorderAndTitleBar(!_miniMode, !_miniMode);
-            presenter.IsResizable = !_miniMode;
-            presenter.IsMaximizable = !_miniMode;
+            // The height auto-fits the content (FitToContent), so manual resize
+            // and maximize only let the user break that fit. Lock the size in
+            // both modes; the window stays draggable via the caption region.
+            presenter.IsResizable = false;
+            presenter.IsMaximizable = false;
         }
         // The frame rebuild can reset the caption-button theme, so re-assert
         // the DWM dark-mode attribute; the buttons float over the app-drawn
@@ -54,6 +57,9 @@ public sealed partial class MainWindow
         // ToolTip is an attached property in WinUI, not a member of Button.
         ToolTipService.SetToolTip(MiniButton, _miniMode ? "Exit mini mode" : "Mini mode");
         AppWindow.ResizeClient(new SizeInt32(_miniMode ? MiniWidth : FullWidth, _miniMode ? MiniHeight : FullHeight));
+        // Back from compact: snap the expanded window to the computed
+        // section fit instead of leaving it at the launch box.
+        if (!_miniMode) FitToContent();
         UpdateDragRegion();
     }
 

@@ -8,7 +8,9 @@ public static class UsageFormatter
 {
     public static string Tint(UsageSnapshot? usage)
     {
-        var used = usage?.Primary?.UsedPercent;
+        // The 5-hour window drives the tint on plans that have one; free and
+        // weekly-only plans fall back to whichever window they report.
+        var used = usage?.Primary?.UsedPercent ?? usage?.Secondary?.UsedPercent ?? usage?.Monthly?.UsedPercent;
         if (used is null || !double.IsFinite(used.Value)) return "neutral";
         var remaining = 100 - Math.Max(0, Math.Min(100, used.Value));
         if (remaining < 20) return "red";
@@ -33,18 +35,19 @@ public static class UsageFormatter
             return lines;
         }
         if (result.Usage.Source == "local-cache") lines.Add("Offline snapshot — may be stale");
+        // Only list the windows the plan actually reports, so free-plan
+        // accounts show a single monthly line instead of empty rows.
         AddWindow(lines, "5-hour", result.Usage.Primary);
         AddWindow(lines, "Weekly", result.Usage.Secondary);
+        AddWindow(lines, "Monthly", result.Usage.Monthly);
+        if (result.Usage.Primary is null && result.Usage.Secondary is null && result.Usage.Monthly is null)
+            lines.Add("Usage unavailable");
         return lines;
     }
 
     private static void AddWindow(List<string> lines, string label, UsageWindow? window)
     {
-        if (window is null)
-        {
-            lines.Add($"{label}: unavailable");
-            return;
-        }
+        if (window is null) return;
         var clamped = Math.Max(0, Math.Min(100, window.UsedPercent));
         // Math.round in JS rounds .5 away from zero on this positive range.
         var remaining = (int)(100 - Math.Round(clamped, MidpointRounding.AwayFromZero));

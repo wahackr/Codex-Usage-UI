@@ -163,10 +163,12 @@ function trayMenu() {
 }
 
 // The tray icon's background colour reports how much of the 5-hour window is
-// left; the weekly window only feeds the tooltip. Bands are half-open, so
-// exactly 20% left is already orange and exactly 60% left is green.
+// left; the other windows only feed the tooltip. Plans without a 5-hour limit
+// (weekly-only or free-plan monthly) fall back to whichever window they
+// report. Bands are half-open, so exactly 20% left is already orange and
+// exactly 60% left is green.
 function usageTint(usage) {
-  const used = usage?.primary?.usedPercent;
+  const used = usage?.primary?.usedPercent ?? usage?.secondary?.usedPercent ?? usage?.monthly?.usedPercent;
   if (!Number.isFinite(used)) return 'neutral';
   const remaining = 100 - Math.max(0, Math.min(100, used));
   if (remaining < 20) return 'red';
@@ -213,12 +215,16 @@ function usageToolTip(result) {
   if (result.usage.source === 'local-cache') {
     lines.push('Offline snapshot — may be stale');
   }
-  for (const [key, label] of [['primary', '5-hour'], ['secondary', 'Weekly']]) {
-    const used = result.usage[key]?.usedPercent;
-    const remaining = Number.isFinite(used)
-      ? `${100 - Math.round(Math.max(0, Math.min(100, used)))}% left`
-      : 'unavailable';
+  for (const [key, label] of [['primary', '5-hour'], ['secondary', 'Weekly'], ['monthly', 'Monthly']]) {
+    const window = result.usage[key];
+    // Only list the windows the plan actually reports, so free-plan accounts
+    // show a single monthly line instead of empty rows.
+    if (!window) continue;
+    const remaining = `${100 - Math.round(Math.max(0, Math.min(100, window.usedPercent)))}% left`;
     lines.push(`${label}: ${remaining}`);
+  }
+  if (!result.usage.primary && !result.usage.secondary && !result.usage.monthly) {
+    lines.push('Usage unavailable');
   }
   return lines.join('\n');
 }

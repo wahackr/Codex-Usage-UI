@@ -27,14 +27,70 @@ test('normalizes the live Codex quota snapshot', () => {
 
 test('prefers the codex bucket and clamps percentages', () => {
   const result = normalizeUsage({
-    rateLimits: { primary: { usedPercent: 1 } },
-    rateLimitsByLimitId: { codex: { primary: { usedPercent: 140 } } }
+    rateLimits: { primary: { usedPercent: 1, windowDurationMins: 300 } },
+    rateLimitsByLimitId: { codex: { primary: { usedPercent: 140, windowDurationMins: 300 } } }
   });
   assert.equal(result.primary.usedPercent, 100);
 });
 
 test('rejects an empty response', () => {
   assert.throws(() => normalizeUsage({}), /usage snapshot/);
+});
+
+test('slots a weekly-only window into secondary, not the 5-hour card', () => {
+  // Pro 200 shape: the only window is weekly (10080 mins) and arrives in
+  // `primary` with `secondary` null. It must render on the weekly card.
+  const result = normalizeUsage({
+    rateLimits: {
+      planType: 'pro',
+      primary: { usedPercent: 10, windowDurationMins: 10080, resetsAt: 1796400266 }
+    }
+  });
+  assert.equal(result.primary, null);
+  assert.equal(result.secondary.usedPercent, 10);
+  assert.equal(result.secondary.windowMinutes, 10080);
+});
+
+test('slots a monthly-only window into the monthly card for free plans', () => {
+  // Free-plan shape: the only window is ~30 days (43200 mins). It must land
+  // on the monthly card with the 5-hour and weekly cards left empty.
+  const result = normalizeUsage({
+    rateLimits: {
+      planType: 'free',
+      primary: { usedPercent: 55, windowDurationMins: 43200, resetsAt: 1796400266 }
+    }
+  });
+  assert.equal(result.primary, null);
+  assert.equal(result.secondary, null);
+  assert.equal(result.monthly.usedPercent, 55);
+  assert.equal(result.monthly.windowMinutes, 43200);
+});
+
+test('keeps monthly and weekly windows on their own cards', () => {
+  const result = normalizeUsage({
+    rateLimits: {
+      primary: { usedPercent: 70, windowDurationMins: 43200 },
+      secondary: { usedPercent: 20, windowDurationMins: 10080 }
+    }
+  });
+  assert.equal(result.primary, null);
+  assert.equal(result.secondary.usedPercent, 20);
+  assert.equal(result.secondary.windowMinutes, 10080);
+  assert.equal(result.monthly.usedPercent, 70);
+  assert.equal(result.monthly.windowMinutes, 43200);
+});
+
+test('keeps 5-hour and weekly cards correct regardless of API order', () => {
+  const result = normalizeUsage({
+    rateLimits: {
+      primary: { usedPercent: 40, windowDurationMins: 10080 },
+      secondary: { usedPercent: 20, windowDurationMins: 300 }
+    }
+  });
+  assert.equal(result.primary.usedPercent, 20);
+  assert.equal(result.primary.windowMinutes, 300);
+  assert.equal(result.secondary.usedPercent, 40);
+  assert.equal(result.secondary.windowMinutes, 10080);
 });
 
 test('reads a local session snapshot as an offline fallback', () => {
