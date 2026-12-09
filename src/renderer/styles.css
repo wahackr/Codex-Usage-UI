@@ -88,6 +88,7 @@ input { accent-color:var(--accent); }
 .link { border:0; padding:0; margin-top:15px; background:transparent; color:var(--accent); cursor:pointer; font-size:12px; }
 footer p { margin:6px 0 0; color:var(--footer-ink); font-size:10px; }
 
+.hidden { display:none !important; }
 /* Mini mode: a single Chrome-tab-height strip. */
 .strip { display:none; }
 body.mini main { padding:0; }

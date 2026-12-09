@@ -1,13 +1,12 @@
 using CodexUsageWidget.Core;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
-using Windows.Foundation;
 using Windows.Graphics;
 
 namespace CodexUsageWidget;
 
 // The window-side settings the footer exposes: grow-to-fit content, always on
-// top, and launch-at-login — the ipcMain handlers at the bottom of main.cjs.
+// top, and launch-at-login ΓÇö the ipcMain handlers at the bottom of main.cjs.
 public sealed partial class MainWindow
 {
     private readonly StartupTask _startup = new();
@@ -15,15 +14,21 @@ public sealed partial class MainWindow
 
     private void AttachWindowBehaviors()
     {
-        // Mirrors the renderer's ResizeObserver on <main>: the content drives
-        // the window height, and the window never shrinks below what it has.
-        FullView.SizeChanged += (_, _) => FitToContent();
+        // The card section changes size when usage data swaps card
+        // visibility, so the fit recomputes on every layout change there.
+        CardsSection.SizeChanged += (_, _) =>
+        {
+            FitToContent();
+            if (!_miniMode) UpdateDragRegion();
+        };
         AlwaysOnTopToggle.IsChecked = IsAlwaysOnTop();
         OpenAtLoginToggle.IsChecked = _startup.IsEnabled();
     }
 
-    // Ports ipcMain.handle('window:fitContent'): measure the natural content
-    // height, clamp it to the desktop work area, and only ever grow.
+    // The window height is header + cards + footer, the three sections of
+    // FullView. The header and footer are fixed once laid out; only the card
+    // section varies with the account tier (one card on the free plan, up to
+    // three on paid plans), so the fit measures just that part.
     private void FitToContent()
     {
         if (_miniMode || _fitting) return;
@@ -31,16 +36,24 @@ public sealed partial class MainWindow
         try
         {
             FullView.UpdateLayout();
-            FullView.Measure(new Size(FullWidth, double.PositiveInfinity));
-            var natural = FullView.DesiredSize.Height;
-            if (!double.IsFinite(natural) || natural <= 0) return;
+            var header = HeaderSection.ActualHeight;
+            var footer = FooterSection.ActualHeight;
+            var cards = CardsSection.ActualHeight;
+            if (header <= 0 || footer <= 0) return;
+
+            // FullView's own padding (top clears the caption buttons, bottom
+            // is breathing room) sits outside the three sections, plus the
+            // expanded-mode cushion below the footer.
+            var natural = header + cards + footer
+                + FullView.Padding.Top + FullView.Padding.Bottom + ExpandedCushion;
 
             var client = AppWindow.ClientSize;
             var frameHeight = Math.Max(0, AppWindow.Size.Height - client.Height);
             var workArea = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
             var available = Math.Max(0, workArea.Height - frameHeight);
             var fitted = (int)Math.Min(Math.Ceiling(natural), available);
-            if (fitted > client.Height) AppWindow.ResizeClient(new SizeInt32(client.Width, fitted));
+            if (fitted != client.Height)
+                AppWindow.ResizeClient(new SizeInt32(client.Width, fitted));
         }
         catch
         {
@@ -57,4 +70,8 @@ public sealed partial class MainWindow
     // The checkbox follows whatever the registry ended up holding.
     private void OnOpenAtLoginClick(object sender, RoutedEventArgs e) =>
         OpenAtLoginToggle.IsChecked = _startup.SetEnabled(OpenAtLoginToggle.IsChecked == true);
+
+    // Extra space below the footer in expanded mode, on top of the three
+    // section heights.
+    private const double ExpandedCushion = 60;
 }

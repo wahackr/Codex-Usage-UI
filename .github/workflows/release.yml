@@ -175,20 +175,30 @@ jobs:
       # MSB4062 and the publish has to run through VS MSBuild.
       - uses: microsoft/setup-msbuild@v2
 
+      # The csproj pins RuntimeIdentifier but not SelfContained, and the publish
+      # below is self-contained. MSBuild does no implicit restore, so the win-x64
+      # runtime packs (Microsoft.NETCore.App.Runtime.win-x64 and the Windows App
+      # SDK runtime packages) have to be in project.assets.json before Publish
+      # runs - otherwise it fails resolving framework references. Pass the same
+      # Configuration/RID/SelfContained to Restore as to Publish.
       - name: Restore
-        run: msbuild winui/src/CodexUsageWidget/CodexUsageWidget.csproj -t:restore -nologo -v:minimal
+        run: msbuild winui/src/CodexUsageWidget/CodexUsageWidget.csproj -t:restore -p:Configuration=Release -p:RuntimeIdentifier=win-x64 -p:SelfContained=true -nologo -v:minimal
 
       - name: Publish self-contained app
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
+          # prepare accepts prerelease versions like 1.3.0-rc.1, but -p:Version
+          # feeds the AssemblyVersion attribute and has to stay numeric. The
+          # full label still reaches the installer via /DAppVersion below.
+          $assemblyVersion = ($env:RELEASE_VERSION -split '-')[0]
           msbuild winui/src/CodexUsageWidget/CodexUsageWidget.csproj `
             -t:Publish `
             -p:Configuration=Release `
             -p:RuntimeIdentifier=win-x64 `
             -p:SelfContained=true `
-            -p:Version=$env:RELEASE_VERSION `
+            -p:Version=$assemblyVersion `
             -p:PublishDir=$env:GITHUB_WORKSPACE\winui\publish\ `
             -nologo -v:minimal
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -211,10 +221,31 @@ jobs:
           "$iscc" "//DAppVersion=$RELEASE_VERSION" winui/installer/setup.iss
           ls -la winui/installer/Output
 
+      # A zip of the publish output is the no-admin path: the installer needs
+      # elevation (PrivilegesRequired=admin in setup.iss) and writes to
+      # Program Files. Unpackaged WinUI apps run from any folder, so the raw
+      # publish tree is a valid second artifact.
+      - name: Stage installer and portable app
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Path artifacts -Force | Out-Null
+          $installers = @(Get-ChildItem winui/installer/Output/*.exe -ErrorAction SilentlyContinue)
+          if ($installers.Count -eq 0) {
+            "::error::Inno Setup reported success but left no .exe under winui/installer/Output"
+            Get-ChildItem winui/installer -Recurse -ErrorAction SilentlyContinue | Select-Object FullName
+            exit 1
+          }
+          Copy-Item $installers artifacts/
+          Compress-Archive -Path winui/publish/* `
+            -DestinationPath "artifacts/CodexUsageWidget-$env:RELEASE_VERSION-win-x64-portable.zip"
+          Get-ChildItem artifacts | Select-Object Name, Length
+
       - uses: actions/upload-artifact@v4
         with:
-          name: winui-windows-installer
-          path: winui/installer/Output/*.exe
+          name: winui-windows-binaries
+          path: artifacts/*
           if-no-files-found: error
           retention-days: 30
 
@@ -241,10 +272,10 @@ jobs:
           path: assets
           merge-multiple: true
 
-      - name: Download Windows widget installer
+      - name: Download Windows widget binaries
         uses: actions/download-artifact@v4
         with:
-          name: winui-windows-installer
+          name: winui-windows-binaries
           path: assets
           merge-multiple: true
 
@@ -289,7 +320,8 @@ jobs:
           - `*.deb` - install with `sudo apt install ./codex-usage-widget_<version>_amd64.deb`.
 
           ### Windows
-          - `CodexUsageWidget-*-win-x64-Setup.exe` - the native WinUI 3 widget. Recommended on Windows 10/11: no Electron runtime, smaller and faster to start.
+          - `CodexUsageWidget-*-win-x64-Setup.exe` - the native WinUI 3 widget behind an installer. Recommended on Windows 10/11: no Electron runtime, smaller and faster to start. Needs admin to install.
+          - `CodexUsageWidget-*-win-x64-portable.zip` - the same WinUI widget unzipped. No installer and no admin rights: extract anywhere and run `CodexUsageWidget.exe`.
           - `* Setup *.exe` - Electron installer with a selectable installation directory.
           - `*.exe` portable - single file, no installation.
 

@@ -14,7 +14,10 @@ namespace CodexUsageWidget;
 public sealed partial class MainWindow : Window
 {
     public const int FullWidth = 390;
-    public const int FullHeight = 600;
+    // Launch size only. FitToContent computes the real expanded height as
+    // header + cards + footer once layout and usage data are in, so this is
+    // just the pre-measure starting box.
+    public const int FullHeight = 740;
 
     private const string UsageSettingsUrl = "https://chatgpt.com/#settings/Usage";
 
@@ -26,10 +29,18 @@ public sealed partial class MainWindow : Window
     private bool _refreshing;
     private double? _primaryRemaining;
     private double? _secondaryRemaining;
+    private double? _monthlyRemaining;
 
     public MainWindow()
     {
         InitializeComponent();
+        // Draw the title-bar area ourselves in both modes: DWM's caption
+        // background stale-paints light after mini mode rebuilds the frame
+        // (see MainWindow.TitleBar.cs), and extending content removes the
+        // surface it stale-paints. The min/max/close buttons stay system-
+        // drawn, floating over the app's dark background as transparent
+        // glyphs themed by the DWM dark-mode attribute.
+        ExtendsContentIntoTitleBar = true;
         _themeSource = _settings.LoadThemeSource();
         ApplyTheme();
         RenderTheme(_themeSource);
@@ -38,6 +49,7 @@ public sealed partial class MainWindow : Window
         ApplyMode();
         PrimaryTrack.SizeChanged += (_, _) => ApplyBarWidths();
         SecondaryTrack.SizeChanged += (_, _) => ApplyBarWidths();
+        MonthlyTrack.SizeChanged += (_, _) => ApplyBarWidths();
         Strip.SizeChanged += (_, _) => { if (_miniMode) UpdateDragRegion(); };
         _refreshTimer.Tick += async (_, _) => await RefreshAsync();
         _refresh.Updated += Render;
@@ -137,8 +149,15 @@ public sealed partial class MainWindow : Window
             ? usage.OrdinaryUsageAllowed == false ? "Included usage paused" : "Live account usage"
             : "Offline snapshot · may be stale";
 
-        _primaryRemaining = RenderWindow(usage.Primary, PrimaryRemaining, PrimaryLeft, PrimaryTrack, PrimaryBar, PrimaryReset, StripPrimary);
-        _secondaryRemaining = RenderWindow(usage.Secondary, SecondaryRemaining, SecondaryLeft, SecondaryTrack, SecondaryBar, SecondaryReset, StripSecondary);
+        _primaryRemaining = RenderWindow(usage.Primary, PrimaryCard, PrimaryRemaining, PrimaryLeft, PrimaryTrack, PrimaryBar, PrimaryReset, StripPrimary, StripPrimaryLabel);
+        _secondaryRemaining = RenderWindow(usage.Secondary, SecondaryCard, SecondaryRemaining, SecondaryLeft, SecondaryTrack, SecondaryBar, SecondaryReset, StripSecondary, StripSecondaryLabel);
+        _monthlyRemaining = RenderWindow(usage.Monthly, MonthlyCard, MonthlyRemaining, MonthlyLeft, MonthlyTrack, MonthlyBar, MonthlyReset, StripMonthly, StripMonthlyLabel);
+        // Only show the windows the plan actually reports: paid plans have
+        // 5-hour and/or weekly cards, free plans a single monthly card.
+        PrimaryCard.Visibility = usage.Primary is null ? Visibility.Collapsed : Visibility.Visible;
+        SecondaryCard.Visibility = usage.Secondary is null ? Visibility.Collapsed : Visibility.Visible;
+        MonthlyCard.Visibility = usage.Monthly is null ? Visibility.Collapsed : Visibility.Visible;
+        StripMonthlyGroup.Visibility = usage.Monthly is null ? Visibility.Collapsed : Visibility.Visible;
         ApplyBarWidths();
 
         PlanValue.Text = Capitalize(usage.PlanType);
@@ -149,7 +168,7 @@ public sealed partial class MainWindow : Window
                 : "None";
         ResetCreditsValue.Text = usage.ResetCredits.ToString(CultureInfo.CurrentCulture);
         UpdatedText.Text = $"Updated {FormatClock(usage.FetchedAtMs)} · {(live ? "live from OpenAI" : "local Codex cache")}";
-        StripReset.Text = ShortReset(new[] { usage.Primary?.ResetsAtMs, usage.Secondary?.ResetsAtMs }
+        StripReset.Text = ShortReset(new[] { usage.Primary?.ResetsAtMs, usage.Secondary?.ResetsAtMs, usage.Monthly?.ResetsAtMs }
             .Where(value => value is not null && value > 0)
             .DefaultIfEmpty()
             .Min());
@@ -160,12 +179,14 @@ public sealed partial class MainWindow : Window
     // colour, the reset line, and the matching mini-mode strip chip.
     private double? RenderWindow(
         UsageWindow? window,
+        FrameworkElement card,
         TextBlock remainingText,
         TextBlock pill,
         FrameworkElement track,
         Border bar,
         TextBlock reset,
-        TextBlock chip)
+        TextBlock chip,
+        TextBlock chipLabel)
     {
         if (window is null)
         {
@@ -175,6 +196,8 @@ public sealed partial class MainWindow : Window
             bar.Style = NamedStyle("BarNormalStyle");
             chip.Text = "—";
             chip.Style = NamedStyle("ChipInkStyle");
+            chip.Visibility = Visibility.Collapsed;
+            chipLabel.Visibility = Visibility.Collapsed;
             return null;
         }
 
@@ -187,6 +210,8 @@ public sealed partial class MainWindow : Window
         reset.Text = RelativeReset(window.ResetsAtMs);
         chip.Text = $"{remaining.ToString("0.###", CultureInfo.CurrentCulture)}%";
         chip.Style = NamedStyle(remaining <= 10 ? "ChipDangerStyle" : remaining <= 30 ? "ChipWarnStyle" : "ChipInkStyle");
+        chip.Visibility = Visibility.Visible;
+        chipLabel.Visibility = Visibility.Visible;
         return remaining;
     }
 
@@ -194,6 +219,7 @@ public sealed partial class MainWindow : Window
     {
         PrimaryBar.Width = BarWidth(PrimaryTrack, _primaryRemaining);
         SecondaryBar.Width = BarWidth(SecondaryTrack, _secondaryRemaining);
+        MonthlyBar.Width = BarWidth(MonthlyTrack, _monthlyRemaining);
     }
 
     private static double BarWidth(FrameworkElement track, double? remaining) =>

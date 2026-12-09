@@ -21,6 +21,7 @@
       <img class="stripLogo" src="../assets/openai.svg" alt="OpenAI" width="20" height="20" draggable="false">
       <span class="stripChip" data-key="primary"><b id="stripPrimary">—</b><i>5h</i></span>
       <span class="stripChip" data-key="secondary"><b id="stripSecondary">—</b><i>week</i></span>
+      <span class="stripChip" data-key="monthly"><b id="stripMonthly">—</b><i>month</i></span>
       <span id="stripReset" class="stripReset">—</span>
       <span id="stripDot" class="stripDot"></span>
       <button id="expand" class="stripBtn" title="Exit mini mode" aria-label="Exit mini mode">▢</button>
@@ -35,6 +36,11 @@
         <div class="meterTop"><div><span class="label">Weekly window</span><strong id="secondaryRemaining">—</strong></div><span id="secondaryLeft" class="pill">—</span></div>
         <div class="track"><div id="secondaryBar" class="bar"></div></div>
         <p id="secondaryReset">Waiting for live usage</p>
+      </article>
+      <article class="meter" data-key="monthly">
+        <div class="meterTop"><div><span class="label">Monthly window</span><strong id="monthlyRemaining">—</strong></div><span id="monthlyLeft" class="pill">—</span></div>
+        <div class="track"><div id="monthlyBar" class="bar"></div></div>
+        <p id="monthlyReset">Waiting for live usage</p>
       </article>
     </section>
     <section class="facts">
